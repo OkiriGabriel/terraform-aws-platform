@@ -346,6 +346,7 @@ The cost estimate uses us-east-1 on-demand list prices and excludes data transfe
 | `peerings` | `{}` | `{ name = { vpc_id, cidr, route_table_ids, peer_owner_id, peer_region } }` |
 | `eks` | 1.34, t3.large x2 | `{ version, instance_types, min_size, desired_size, max_size, public_access_cidrs }` |
 | `alert_email` | `""` | Email for alarms, GuardDuty and Inspector findings (required for `regulated`) |
+| `budget` | `null` | `{ monthly_usd, anomaly_threshold_usd }`: AWS Budget (80% / 100% / forecast) and Cost Anomaly Detection for this stack, emailed to `alert_email` |
 | `account_baseline` | `true` | Manage account-level security services; set `false` on all but one environment per account |
 | `github_repository` | `""` | `"owner/repo"` to create the OIDC deploy role |
 | `github_oidc_subjects` | main branch only | Allowed OIDC subject patterns |

@@ -252,6 +252,25 @@ variable "alert_email" {
   default     = ""
 }
 
+variable "budget" {
+  description = <<-EOT
+    Spend alerts for this stack, emailed to alert_email:
+      monthly_usd:           AWS Budget; alerts at 80% and 100% of actual spend and when the forecast passes 100%
+      anomaly_threshold_usd: Cost Anomaly Detection on the stack's Project tag; daily email when unusual spend exceeds this
+    Activate the Project cost allocation tag once (Billing console > Cost allocation tags) so AWS can attribute spend.
+  EOT
+  type = object({
+    monthly_usd           = number
+    anomaly_threshold_usd = optional(number, 50)
+  })
+  default = null
+
+  validation {
+    condition     = var.budget == null || (try(var.budget.monthly_usd, 0) > 0 && try(var.budget.anomaly_threshold_usd, 1) > 0)
+    error_message = "budget.monthly_usd and budget.anomaly_threshold_usd must be greater than 0."
+  }
+}
+
 variable "account_baseline" {
   description = <<-EOT
     Manage account/region singletons: GuardDuty, Security Hub, AWS Config, Inspector, CloudTrail,
