@@ -34,6 +34,11 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition     = contains(["token", "iam"], local.s.redis_auth)
+      error_message = "overrides.redis_auth must be token or iam."
+    }
+
+    precondition {
       condition     = contains(["redis", "valkey"], local.s.cache_engine)
       error_message = "overrides.cache_engine must be redis or valkey."
     }

@@ -117,6 +117,9 @@ mock_provider "aws" {
   mock_data "aws_elb_service_account" {
     defaults = { arn = "arn:aws:iam::127311923021:root" }
   }
+  mock_resource "aws_elasticache_user" {
+    defaults = { arn = "arn:aws:elasticache:us-east-1:123456789012:user:mock" }
+  }
   mock_resource "aws_lb" {
     defaults = {
       arn        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
@@ -421,6 +424,26 @@ run "valkey_cache_engine" {
   assert {
     condition     = output.summary.estimated_monthly_usd.by_component.redis == 10
     error_message = "Valkey estimate is 80% of Redis (cache.t4g.micro 11.68 x 0.8, rounded up)"
+  }
+}
+
+run "redis_iam_auth_has_no_password" {
+  command = apply
+
+  variables {
+    name      = "acme"
+    profile   = "starter"
+    stack     = ["ecs", "redis"]
+    overrides = { redis_auth = "iam", cache_engine = "valkey" }
+  }
+
+  assert {
+    condition     = length(module.redis[0].connect_resource_arns) == 2 && output.redis.auth_secret_arn == null && output.redis.user == "acme-prod-app"
+    error_message = "IAM auth: app user, no AUTH secret"
+  }
+  assert {
+    condition     = strcontains(module.ecs_service["web"].task_role_arn, "arn:") && output.redis.auth == "iam"
+    error_message = "services use IAM auth"
   }
 }
 

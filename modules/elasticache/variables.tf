@@ -42,6 +42,17 @@ variable "engine" {
   }
 }
 
+variable "auth_mode" {
+  description = "token: AUTH token in Secrets Manager (also in state). iam: ElastiCache users authenticated with IAM, no password anywhere."
+  type        = string
+  default     = "token"
+
+  validation {
+    condition     = contains(["token", "iam"], var.auth_mode)
+    error_message = "auth_mode must be token or iam."
+  }
+}
+
 variable "engine_version" {
   description = "Engine version (null = 7.1 for redis, 8.0 for valkey)"
   type        = string
