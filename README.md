@@ -160,7 +160,7 @@ List any of these in `stack`:
 | `ecs` | Fargate cluster, ALB with per-service routing, ECR repo + logs + autoscaling per service, WAF (profile) | `services`, `domain` |
 | `eks` | EKS cluster (encrypted secrets, IRSA, control-plane logs), managed node group on AL2023 | `eks` (optional) |
 | `rds` | Postgres or MySQL, encrypted, TLS enforced, password managed and rotated by RDS | `database` (optional) |
-| `redis` | ElastiCache Redis replication group, encrypted at rest + in transit, AUTH token in Secrets Manager | - |
+| `redis` | ElastiCache Redis or Valkey (`overrides.cache_engine = "valkey"`, about 20% cheaper) replication group, encrypted at rest + in transit, AUTH token in Secrets Manager | - |
 | `efs` | Encrypted shared file system, TLS-only policy, access point, mount target per AZ | `services.<x>.efs_mount_path` |
 | `cdn` | CloudFront distribution in front of a private S3 bucket (Origin Access Control) | - |
 | `vpn` | Site-to-site IPsec VPN (IKEv2, AES/SHA-2); terminates on the Transit Gateway if present | `vpn` |
