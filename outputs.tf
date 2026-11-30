@@ -9,19 +9,20 @@ locals {
 
   # --- Rough monthly cost (us-east-1 on-demand list prices, 730 h; excludes data transfer and usage-billed services)
   price = {
-    nat_hour      = 0.045
-    alb_month     = 22.0 # hours + ~1 LCU
-    fargate_vcpu  = 29.55
-    fargate_gb    = 3.24
-    spot_discount = 0.3
-    rds_gb        = 0.115
-    eks_control   = 73.0
-    waf_month     = 11.0
-    vpn_month     = 36.5
-    cvpn_assoc    = 73.0
-    tgw_attach    = 36.5
-    endpoint_az   = 7.3
-    kms_key       = 1.0
+    nat_hour         = 0.045
+    alb_month        = 22.0 # hours + ~1 LCU
+    fargate_vcpu     = 29.55
+    fargate_gb       = 3.24
+    spot_discount    = 0.3
+    rds_gb           = 0.115
+    eks_control      = 73.0
+    waf_month        = 11.0
+    vpn_month        = 36.5
+    cvpn_assoc       = 73.0
+    tgw_attach       = 36.5
+    resolver_ip_hour = 0.125 # per Resolver endpoint IP
+    endpoint_az      = 7.3
+    kms_key          = 1.0
     rds_class = {
       "db.t4g.micro" = 11.68, "db.t4g.small" = 23.36, "db.t4g.medium" = 47.45, "db.t4g.large" = 94.17,
       "db.m7g.large" = 122.64, "db.m7g.xlarge" = 245.28, "db.r7g.large" = 174.47, "db.r7g.xlarge" = 348.94
@@ -49,6 +50,7 @@ locals {
     site_to_site_vpn = local.has.vpn ? local.price.vpn_month : 0
     client_vpn       = local.has.client_vpn ? local.price.cvpn_assoc * local.az_count : 0
     transit_gateway  = local.has.transit_gateway ? local.price.tgw_attach : 0
+    hybrid_dns       = local.has.hybrid_dns ? local.price.resolver_ip_hour * 730 * length(local.resolver_subnets) * (try(var.hybrid_dns.inbound, true) ? 2 : 1) : 0
     vpc_endpoints    = local.s.interface_endpoints ? local.price.endpoint_az * local.az_count * 9 : 0
     kms_keys         = (local.s.kms_cmk ? 1 : 0) + (local.baseline.cloudtrail ? 1 : 0)
   } : k => ceil(v) if v > 0 }
@@ -59,6 +61,7 @@ locals {
   ])
 
   next_steps = compact([
+    local.has.hybrid_dns && try(var.hybrid_dns.inbound, true) ? "Hybrid DNS: on your DNS servers, add conditional forwarders for AWS names (private hosted zones, amazonaws.com) to connectivity.hybrid_dns.inbound_ips." : "",
     var.alert_email != "" ? "Confirm the SNS subscription email sent to ${var.alert_email}." : "Set alert_email so alarms and security findings reach someone.",
     local.has.ecs && anytrue([for s in local.services : s.image == null]) ? "Push images: aws ecr get-login-password | docker login ...; then docker push <ecr_repositories[service]>:latest" : "",
     local.has.ecs && var.domain != null && try(var.domain.zone_id, null) == null ? "Create a DNS record: ${try(var.domain.name, "")} CNAME ${aws_lb.main[0].dns_name}" : "",
@@ -211,6 +214,10 @@ output "connectivity" {
     client_vpn_endpoint = try(module.client_vpn[0].client_vpn_endpoint_id, null)
     transit_gateway_id  = try(module.transit_gateway[0].transit_gateway_id, null)
     peering_ids         = { for k, p in module.vpc_peering : k => p.peering_connection_id }
+    hybrid_dns = local.has.hybrid_dns ? {
+      forwards_to_onprem = { for d in var.hybrid_dns.forward_domains : d => var.hybrid_dns.onprem_dns_servers }
+      inbound_ips        = try([for ip in aws_route53_resolver_endpoint.inbound[0].ip_address : ip.ip], [])
+    } : null
   }
 }
 

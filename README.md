@@ -165,9 +165,18 @@ List any of these in `stack`:
 | `vpn` | Site-to-site IPsec VPN (IKEv2, AES/SHA-2); terminates on the Transit Gateway if present | `vpn` |
 | `client-vpn` | AWS Client VPN for engineers (certificate or SAML/SSO), connection logging | `client_vpn` |
 | `transit-gateway` | Transit Gateway with this VPC attached, routes, optional RAM sharing | `transit_gateway` (optional) |
+| `hybrid-dns` | Route 53 Resolver: AWS resolves your on-prem domains through your DNS servers; optional inbound endpoint so your DNS servers resolve AWS private names | `hybrid_dns` |
 
 Always created: the VPC (public + private subnet per AZ, free S3/DynamoDB gateway endpoints, flow logs,
 locked-down default security group), the alerts SNS topic, alarms and a CloudWatch dashboard for what you deployed.
+
+```hcl
+stack      = ["ecs", "vpn", "hybrid-dns"]
+hybrid_dns = { forward_domains = ["corp.local"], onprem_dns_servers = ["10.20.0.2", "10.20.0.3"] }
+```
+
+`hybrid-dns` forwards the listed domains to your DNS servers over the VPN / Direct Connect, and (with
+`inbound = true`) gives you endpoint IPs in `connectivity.hybrid_dns.inbound_ips` for your conditional forwarders.
 
 VPC peerings are created from the `peerings` map, and application buckets from the `buckets` map.
 
@@ -330,6 +339,7 @@ The cost estimate uses us-east-1 on-demand list prices and excludes data transfe
 | `vpn` | `null` | `{ customer_gateway_ip, bgp_asn, static_routes }` |
 | `client_vpn` | `null` | `{ server_certificate_arn, client_root_certificate_arn or saml_provider_arn, client_cidr, split_tunnel }` |
 | `transit_gateway` | `{}` | `{ amazon_side_asn, routes, share_with_principals }` |
+| `hybrid_dns` | `null` | `{ forward_domains, onprem_dns_servers, inbound }` (stack includes `hybrid-dns`) |
 | `peerings` | `{}` | `{ name = { vpc_id, cidr, route_table_ids, peer_owner_id, peer_region } }` |
 | `eks` | 1.34, t3.large x2 | `{ version, instance_types, min_size, desired_size, max_size, public_access_cidrs }` |
 | `alert_email` | `""` | Email for alarms, GuardDuty and Inspector findings (required for `regulated`) |

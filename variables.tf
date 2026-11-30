@@ -41,15 +41,15 @@ variable "profile" {
 }
 
 variable "stack" {
-  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway."
+  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
   type        = set(string)
   default     = ["ecs"]
 
   validation {
     condition = alltrue([
-      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway"], s)
+      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway", "hybrid-dns"], s)
     ])
-    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway."
+    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
   }
 }
 
@@ -144,6 +144,26 @@ variable "client_vpn" {
     split_tunnel                = optional(bool, true)
   })
   default = null
+}
+
+variable "hybrid_dns" {
+  description = <<-EOT
+    Hybrid DNS with Route 53 Resolver (stack must include "hybrid-dns").
+      forward_domains:    on-prem domains AWS should resolve through your DNS servers, e.g. ["corp.local"]
+      onprem_dns_servers: IPs of those DNS servers (reachable over the VPN / Direct Connect / TGW)
+      inbound:            also create an inbound endpoint so your DNS servers can resolve AWS private names
+  EOT
+  type = object({
+    forward_domains    = list(string)
+    onprem_dns_servers = list(string)
+    inbound            = optional(bool, true)
+  })
+  default = null
+
+  validation {
+    condition     = var.hybrid_dns == null || alltrue([for ip in try(var.hybrid_dns.onprem_dns_servers, []) : can(cidrhost("${ip}/32", 0))])
+    error_message = "hybrid_dns.onprem_dns_servers must be IPv4 addresses, e.g. [\"10.20.0.2\"]."
+  }
 }
 
 variable "transit_gateway" {
