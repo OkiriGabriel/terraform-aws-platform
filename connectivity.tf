@@ -142,3 +142,99 @@ module "vpc_peering" {
 
   tags = local.tags
 }
+
+# --------------------------------------------
+# Hybrid DNS  (stack includes "hybrid-dns")
+# Outbound: AWS resolves on-prem domains through your DNS servers.
+# Inbound (optional): your DNS servers resolve AWS private names through these endpoint IPs.
+# --------------------------------------------
+locals {
+  resolver_subnets = slice(module.vpc.private_subnet_ids, 0, min(2, local.az_count))
+  dns_clients      = local.has.hybrid_dns ? concat([local.vpc_cidr], [for ip in var.hybrid_dns.onprem_dns_servers : "${ip}/32"]) : []
+}
+
+resource "aws_security_group" "resolver" {
+  count       = local.has.hybrid_dns ? 1 : 0
+  name        = "${local.prefix}-resolver"
+  description = "Route 53 Resolver endpoints: DNS between the VPC and on-prem"
+  vpc_id      = module.vpc.vpc_id
+  tags        = merge(local.tags, { Name = "${local.prefix}-resolver" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "resolver" {
+  for_each = { for pair in setproduct(local.dns_clients, ["tcp", "udp"]) : "${pair[0]}|${pair[1]}" => pair }
+
+  security_group_id = aws_security_group.resolver[0].id
+  description       = "DNS from ${each.value[0]}"
+  ip_protocol       = each.value[1]
+  from_port         = 53
+  to_port           = 53
+  cidr_ipv4         = each.value[0]
+}
+
+resource "aws_vpc_security_group_egress_rule" "resolver" {
+  for_each = local.has.hybrid_dns ? { for pair in setproduct(var.hybrid_dns.onprem_dns_servers, ["tcp", "udp"]) : "${pair[0]}|${pair[1]}" => pair } : {}
+
+  security_group_id = aws_security_group.resolver[0].id
+  description       = "DNS to on-prem server ${each.value[0]}"
+  ip_protocol       = each.value[1]
+  from_port         = 53
+  to_port           = 53
+  cidr_ipv4         = "${each.value[0]}/32"
+}
+
+resource "aws_route53_resolver_endpoint" "outbound" {
+  count              = local.has.hybrid_dns ? 1 : 0
+  name               = "${local.prefix}-outbound"
+  direction          = "OUTBOUND"
+  security_group_ids = [aws_security_group.resolver[0].id]
+
+  dynamic "ip_address" {
+    for_each = local.resolver_subnets
+    content {
+      subnet_id = ip_address.value
+    }
+  }
+
+  tags = local.tags
+}
+
+resource "aws_route53_resolver_rule" "forward" {
+  for_each             = local.has.hybrid_dns ? toset(var.hybrid_dns.forward_domains) : toset([])
+  name                 = "${local.prefix}-${replace(each.value, ".", "-")}"
+  domain_name          = each.value
+  rule_type            = "FORWARD"
+  resolver_endpoint_id = aws_route53_resolver_endpoint.outbound[0].id
+
+  dynamic "target_ip" {
+    for_each = var.hybrid_dns.onprem_dns_servers
+    content {
+      ip   = target_ip.value
+      port = 53
+    }
+  }
+
+  tags = local.tags
+}
+
+resource "aws_route53_resolver_rule_association" "forward" {
+  for_each         = aws_route53_resolver_rule.forward
+  resolver_rule_id = each.value.id
+  vpc_id           = module.vpc.vpc_id
+}
+
+resource "aws_route53_resolver_endpoint" "inbound" {
+  count              = local.has.hybrid_dns && try(var.hybrid_dns.inbound, true) ? 1 : 0
+  name               = "${local.prefix}-inbound"
+  direction          = "INBOUND"
+  security_group_ids = [aws_security_group.resolver[0].id]
+
+  dynamic "ip_address" {
+    for_each = local.resolver_subnets
+    content {
+      subnet_id = ip_address.value
+    }
+  }
+
+  tags = local.tags
+}

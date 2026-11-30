@@ -169,6 +169,7 @@ locals {
     vpn             = contains(var.stack, "vpn") && var.vpn != null
     client_vpn      = contains(var.stack, "client-vpn") && var.client_vpn != null
     transit_gateway = contains(var.stack, "transit-gateway")
+    hybrid_dns      = contains(var.stack, "hybrid-dns") && var.hybrid_dns != null
   }
 
   # Account-level singletons are only managed when account_baseline = true.

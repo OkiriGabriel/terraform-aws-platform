@@ -309,6 +309,37 @@ run "overrides_win_over_profile" {
   }
 }
 
+run "hybrid_dns_forwards_and_inbound" {
+  command = apply
+
+  variables {
+    name        = "acme"
+    profile     = "production"
+    stack       = ["ecs", "vpn", "hybrid-dns"]
+    domain      = { name = "app.example.com", zone_id = "Z0123456789" }
+    alert_email = "ops@example.com"
+    vpn         = { customer_gateway_ip = "198.51.100.10" }
+    hybrid_dns  = { forward_domains = ["corp.local", "ad.corp.local"], onprem_dns_servers = ["10.20.0.2", "10.20.0.3"] }
+  }
+
+  assert {
+    condition     = length(aws_route53_resolver_rule.forward) == 2 && length(aws_route53_resolver_rule_association.forward) == 2
+    error_message = "one forwarding rule per domain, associated with the VPC"
+  }
+  assert {
+    condition     = length(aws_route53_resolver_endpoint.outbound) == 1 && length(aws_route53_resolver_endpoint.inbound) == 1
+    error_message = "outbound and inbound endpoints"
+  }
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.resolver) == 6 && length(aws_vpc_security_group_egress_rule.resolver) == 4
+    error_message = "DNS in from the VPC + 2 servers (tcp/udp), out to 2 servers (tcp/udp)"
+  }
+  assert {
+    condition     = output.summary.estimated_monthly_usd.by_component.hybrid_dns == 365
+    error_message = "4 endpoint IPs x $0.125 x 730h"
+  }
+}
+
 # ---------------------------------------------------------------- guardrails refuse bad input
 
 run "production_requires_https" {
@@ -369,4 +400,14 @@ run "unknown_stack_component_rejected" {
     stack = ["ecs", "lambda"]
   }
   expect_failures = [var.stack]
+}
+
+run "hybrid_dns_needs_config" {
+  command = plan
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "hybrid-dns"]
+  }
+  expect_failures = [terraform_data.guardrails]
 }

@@ -29,6 +29,13 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition = !contains(var.stack, "hybrid-dns") || (
+        var.hybrid_dns != null && length(try(var.hybrid_dns.forward_domains, [])) > 0 && length(try(var.hybrid_dns.onprem_dns_servers, [])) > 0
+      )
+      error_message = "stack includes \"hybrid-dns\": set hybrid_dns = { forward_domains = [\"corp.local\"], onprem_dns_servers = [\"10.20.0.2\"] }."
+    }
+
+    precondition {
       condition     = !contains(var.stack, "client-vpn") || var.client_vpn != null
       error_message = "stack includes \"client-vpn\": set client_vpn = { server_certificate_arn = \"arn:aws:acm:...\", client_root_certificate_arn or saml_provider_arn = ... }."
     }
