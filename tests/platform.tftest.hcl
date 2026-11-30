@@ -404,6 +404,26 @@ run "direct_connect_reuses_vpn_gateway" {
   }
 }
 
+run "valkey_cache_engine" {
+  command = apply
+
+  variables {
+    name      = "acme"
+    profile   = "starter"
+    stack     = ["ecs", "redis"]
+    overrides = { cache_engine = "valkey" }
+  }
+
+  assert {
+    condition     = output.redis.engine == "valkey"
+    error_message = "cache runs Valkey"
+  }
+  assert {
+    condition     = output.summary.estimated_monthly_usd.by_component.redis == 10
+    error_message = "Valkey estimate is 80% of Redis (cache.t4g.micro 11.68 x 0.8, rounded up)"
+  }
+}
+
 # ---------------------------------------------------------------- guardrails refuse bad input
 
 run "production_requires_https" {

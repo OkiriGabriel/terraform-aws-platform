@@ -44,7 +44,7 @@ locals {
       (local.s.ecs_capacity == "FARGATE_SPOT" ? local.price.spot_discount : 1)
     ]))
     rds              = local.has.rds ? (lookup(local.price.rds_class, local.s.rds_instance_class, 0) + local.s.rds_storage_gb * local.price.rds_gb) * (local.s.rds_multi_az ? 2 : 1) : 0
-    redis            = local.has.redis ? lookup(local.price.redis_node, local.s.redis_node_type, 0) * local.s.redis_nodes : 0
+    redis            = local.has.redis ? lookup(local.price.redis_node, local.s.redis_node_type, 0) * local.s.redis_nodes * (local.s.cache_engine == "valkey" ? 0.8 : 1) : 0
     eks              = local.has.eks ? local.price.eks_control + lookup(local.price.eks_node, var.eks.instance_types[0], 0) * var.eks.desired_size * (var.profile == "starter" ? local.price.spot_discount : 1) : 0
     waf              = local.waf_enabled ? local.price.waf_month : 0
     site_to_site_vpn = local.has.vpn ? local.price.vpn_month : 0
@@ -173,6 +173,7 @@ output "database" {
 output "redis" {
   description = "Redis connection details (TLS required; AUTH token in Secrets Manager)"
   value = local.has.redis ? {
+    engine           = local.s.cache_engine
     primary_endpoint = module.redis[0].primary_endpoint
     reader_endpoint  = module.redis[0].reader_endpoint
     port             = 6379

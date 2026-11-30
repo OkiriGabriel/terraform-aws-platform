@@ -34,6 +34,11 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition     = contains(["redis", "valkey"], local.s.cache_engine)
+      error_message = "overrides.cache_engine must be redis or valkey."
+    }
+
+    precondition {
       condition = !contains(var.stack, "hybrid-dns") || (
         var.hybrid_dns != null && length(try(var.hybrid_dns.forward_domains, [])) > 0 && length(try(var.hybrid_dns.onprem_dns_servers, [])) > 0
       )

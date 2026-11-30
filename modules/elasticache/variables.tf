@@ -31,16 +31,27 @@ variable "num_nodes" {
   default     = 1
 }
 
-variable "engine_version" {
-  description = "Redis engine version"
+variable "engine" {
+  description = "redis or valkey (Redis-compatible, lower price)"
   type        = string
-  default     = "7.1"
+  default     = "redis"
+
+  validation {
+    condition     = contains(["redis", "valkey"], var.engine)
+    error_message = "engine must be redis or valkey."
+  }
+}
+
+variable "engine_version" {
+  description = "Engine version (null = 7.1 for redis, 8.0 for valkey)"
+  type        = string
+  default     = null
 }
 
 variable "parameter_group_name" {
-  description = "Parameter group"
+  description = "Parameter group (null = the engine's default: default.redis7 / default.valkey8)"
   type        = string
-  default     = "default.redis7"
+  default     = null
 }
 
 variable "snapshot_retention_days" {

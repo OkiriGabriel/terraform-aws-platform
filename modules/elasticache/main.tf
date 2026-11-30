@@ -41,15 +41,21 @@ resource "aws_secretsmanager_secret_version" "auth" {
   secret_string = random_password.auth.result
 }
 
+locals {
+  engine_version  = coalesce(var.engine_version, var.engine == "valkey" ? "8.0" : "7.1")
+  parameter_group = coalesce(var.parameter_group_name, var.engine == "valkey" ? "default.valkey8" : "default.redis7")
+}
+
+# Resource name and ID stay "redis" for both engines so switching redis -> valkey is an in-place change.
 resource "aws_elasticache_replication_group" "redis" {
   replication_group_id = "${var.name}-redis"
-  description          = "${var.name} Redis"
-  engine               = "redis"
-  engine_version       = var.engine_version
+  description          = "${var.name} ${var.engine}"
+  engine               = var.engine
+  engine_version       = local.engine_version
   node_type            = var.node_type
   num_cache_clusters   = var.num_nodes
   port                 = 6379
-  parameter_group_name = var.parameter_group_name
+  parameter_group_name = local.parameter_group
 
   subnet_group_name  = aws_elasticache_subnet_group.redis.name
   security_group_ids = [aws_security_group.redis.id]
