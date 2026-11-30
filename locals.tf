@@ -44,6 +44,7 @@ locals {
       redis_nodes            = 1
       redis_snapshot_days    = 0
       cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE_SPOT"
       ecs_container_insights = false
       ecs_exec               = true
@@ -90,6 +91,7 @@ locals {
       redis_nodes            = 2
       redis_snapshot_days    = 7
       cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE"
       ecs_container_insights = true
       ecs_exec               = true
@@ -136,6 +138,7 @@ locals {
       redis_nodes            = 2
       redis_snapshot_days    = 35
       cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE"
       ecs_container_insights = true
       ecs_exec               = false

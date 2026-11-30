@@ -89,7 +89,9 @@ locals {
       REDIS_HOST = module.redis[0].primary_endpoint
       REDIS_PORT = "6379"
       REDIS_TLS  = "true"
+      REDIS_AUTH = local.s.redis_auth # "iam": sign an IAM auth token as REDIS_USER; "token": use REDIS_AUTH_TOKEN
     } : {},
+    local.has.redis && local.s.redis_auth == "iam" ? { REDIS_USER = module.redis[0].app_user } : {},
     { for k, b in module.app_bucket : "BUCKET_${upper(replace(k, "-", "_"))}" => b.bucket_id },
     {
       APP_NAME        = var.name
@@ -103,14 +105,16 @@ locals {
       DB_USERNAME = "${module.rds[0].master_user_secret_arn}:username::"
       DB_PASSWORD = "${module.rds[0].master_user_secret_arn}:password::"
     } : {},
-    local.has.redis ? {
+    local.has.redis && local.s.redis_auth == "token" ? {
       REDIS_AUTH_TOKEN = module.redis[0].auth_secret_arn
     } : {}
   )
 
   app_bucket_arns = [for b in module.app_bucket : b.bucket_arn]
 
-  task_policy = length(local.app_bucket_arns) > 0 || local.s.kms_cmk ? jsonencode({
+  redis_iam = local.has.redis && local.s.redis_auth == "iam"
+
+  task_policy = length(local.app_bucket_arns) > 0 || local.s.kms_cmk || local.redis_iam ? jsonencode({
     Version = "2012-10-17"
     Statement = concat(
       [for x in [
@@ -127,6 +131,12 @@ locals {
           Resource = [for a in local.app_bucket_arns : "${a}/*"]
         }
       ] : x if length(local.app_bucket_arns) > 0],
+      local.redis_iam ? [{
+        Sid      = "CacheIamAuth"
+        Effect   = "Allow"
+        Action   = ["elasticache:Connect"]
+        Resource = module.redis[0].connect_resource_arns
+      }] : [],
       local.s.kms_cmk ? [{
         Sid      = "PlatformKeyForAppData"
         Effect   = "Allow"

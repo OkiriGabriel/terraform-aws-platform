@@ -177,6 +177,8 @@ output "redis" {
     primary_endpoint = module.redis[0].primary_endpoint
     reader_endpoint  = module.redis[0].reader_endpoint
     port             = 6379
+    auth             = local.s.redis_auth
+    user             = module.redis[0].app_user
     auth_secret_arn  = module.redis[0].auth_secret_arn
   } : null
 }
