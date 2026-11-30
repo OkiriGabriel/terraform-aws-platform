@@ -114,6 +114,9 @@ mock_provider "aws" {
   mock_resource "aws_dx_gateway" {
     defaults = { id = "dxgw-0mock" }
   }
+  mock_data "aws_elb_service_account" {
+    defaults = { arn = "arn:aws:iam::127311923021:root" }
+  }
   mock_resource "aws_lb" {
     defaults = {
       arn        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
@@ -168,6 +171,10 @@ run "starter_is_cheap_and_works_without_a_domain" {
     error_message = "starter should run exactly one NAT gateway"
   }
   assert {
+    condition     = length(aws_s3_bucket.alb_logs) == 0
+    error_message = "starter keeps ALB access logs off"
+  }
+  assert {
     condition     = output.settings.ecs_capacity == "FARGATE_SPOT"
     error_message = "starter should use Fargate Spot"
   }
@@ -196,6 +203,10 @@ run "production_wires_https_waf_data_and_routing" {
   assert {
     condition     = length(aws_lb_listener.https) == 1 && length(aws_acm_certificate.alb) == 1 && length(aws_route53_record.alb) == 1
     error_message = "production with a hosted zone should issue a cert, add HTTPS and a DNS alias"
+  }
+  assert {
+    condition     = length(aws_s3_bucket.alb_logs) == 1 && aws_lb.main[0].access_logs[0].enabled && strcontains(aws_s3_bucket_policy.alb_logs[0].policy, "127311923021")
+    error_message = "production writes ALB access logs; us-east-1 policy includes the regional ELB account"
   }
   assert {
     condition     = length(aws_wafv2_web_acl.main) == 1 && length(aws_wafv2_web_acl_logging_configuration.main) == 1

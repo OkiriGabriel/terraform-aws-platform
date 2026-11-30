@@ -30,6 +30,7 @@ locals {
       backup_weekly_days     = 0
       backup_vault_lock      = false
       alb_deletion_protect   = false
+      alb_access_logs        = false
       require_https          = false
       rds_instance_class     = "db.t4g.micro"
       rds_storage_gb         = 20
@@ -74,6 +75,7 @@ locals {
       backup_weekly_days     = 365
       backup_vault_lock      = false
       alb_deletion_protect   = true
+      alb_access_logs        = true
       require_https          = true
       rds_instance_class     = "db.t4g.medium"
       rds_storage_gb         = 50
@@ -118,6 +120,7 @@ locals {
       backup_weekly_days     = 2557
       backup_vault_lock      = true
       alb_deletion_protect   = true
+      alb_access_logs        = true
       require_https          = true
       rds_instance_class     = "db.m7g.large"
       rds_storage_gb         = 100
