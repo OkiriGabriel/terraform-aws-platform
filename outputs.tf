@@ -61,6 +61,7 @@ locals {
   ])
 
   next_steps = compact([
+    local.budget_on ? "Cost alerts: activate the Project cost allocation tag once (Billing console > Cost allocation tags) so the budget and anomaly monitor see this stack's spend." : "",
     local.has.direct_connect ? "Direct Connect: order a connection (Direct Connect console or a partner), then create a ${local.dx_via_tgw ? "transit" : "private"} virtual interface on it attached to Direct Connect gateway ${aws_dx_gateway.this[0].id}." : "",
     local.has.hybrid_dns && try(var.hybrid_dns.inbound, true) ? "Hybrid DNS: on your DNS servers, add conditional forwarders for AWS names (private hosted zones, amazonaws.com) to connectivity.hybrid_dns.inbound_ips." : "",
     var.alert_email != "" ? "Confirm the SNS subscription email sent to ${var.alert_email}." : "Set alert_email so alarms and security findings reach someone.",

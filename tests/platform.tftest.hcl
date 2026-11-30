@@ -120,6 +120,9 @@ mock_provider "aws" {
   mock_resource "aws_elasticache_user" {
     defaults = { arn = "arn:aws:elasticache:us-east-1:123456789012:user:mock" }
   }
+  mock_resource "aws_ce_anomaly_monitor" {
+    defaults = { arn = "arn:aws:ce::123456789012:anomalymonitor/mock" }
+  }
   mock_resource "aws_lb" {
     defaults = {
       arn        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
@@ -447,6 +450,26 @@ run "redis_iam_auth_has_no_password" {
   }
 }
 
+run "budget_and_anomaly_alerts" {
+  command = apply
+
+  variables {
+    name        = "acme"
+    profile     = "starter"
+    alert_email = "finance@example.com"
+    budget      = { monthly_usd = 500, anomaly_threshold_usd = 25 }
+  }
+
+  assert {
+    condition     = aws_budgets_budget.monthly[0].limit_amount == "500" && length(aws_budgets_budget.monthly[0].notification) == 3
+    error_message = "monthly budget with 80% / 100% / forecast alerts"
+  }
+  assert {
+    condition     = anytrue([for f in aws_budgets_budget.monthly[0].cost_filter : contains(f.values, "user:Project$acme")]) && length(aws_ce_anomaly_subscription.stack) == 1
+    error_message = "scoped to the Project tag, anomaly subscription created"
+  }
+}
+
 # ---------------------------------------------------------------- guardrails refuse bad input
 
 run "production_requires_https" {
@@ -527,6 +550,16 @@ run "direct_connect_asn_must_differ_from_tgw" {
     stack           = ["ecs", "transit-gateway", "direct-connect"]
     direct_connect  = { gateway_asn = 64512 }
     transit_gateway = { amazon_side_asn = 64512 }
+  }
+  expect_failures = [terraform_data.guardrails]
+}
+
+run "budget_needs_alert_email" {
+  command = plan
+  variables {
+    name    = "acme"
+    profile = "starter"
+    budget  = { monthly_usd = 500 }
   }
   expect_failures = [terraform_data.guardrails]
 }

@@ -34,6 +34,11 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition     = var.budget == null || var.alert_email != ""
+      error_message = "budget alerts are emailed: set alert_email."
+    }
+
+    precondition {
       condition     = contains(["token", "iam"], local.s.redis_auth)
       error_message = "overrides.redis_auth must be token or iam."
     }
