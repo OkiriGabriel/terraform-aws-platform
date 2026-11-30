@@ -41,15 +41,15 @@ variable "profile" {
 }
 
 variable "stack" {
-  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
+  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns, direct-connect."
   type        = set(string)
   default     = ["ecs"]
 
   validation {
     condition = alltrue([
-      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway", "hybrid-dns"], s)
+      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway", "hybrid-dns", "direct-connect"], s)
     ])
-    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
+    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns, direct-connect."
   }
 }
 
@@ -163,6 +163,27 @@ variable "hybrid_dns" {
   validation {
     condition     = var.hybrid_dns == null || alltrue([for ip in try(var.hybrid_dns.onprem_dns_servers, []) : can(cidrhost("${ip}/32", 0))])
     error_message = "hybrid_dns.onprem_dns_servers must be IPv4 addresses, e.g. [\"10.20.0.2\"]."
+  }
+}
+
+variable "direct_connect" {
+  description = <<-EOT
+    AWS Direct Connect (stack must include "direct-connect"): a Direct Connect gateway attached to the
+    Transit Gateway (when "transit-gateway" is in stack), to the VPN's virtual private gateway (when "vpn" is),
+    or to a gateway created here. You order the physical connection from AWS or a partner; summary.next_steps
+    says which virtual interface to request.
+      gateway_asn:      Amazon-side BGP ASN of the Direct Connect gateway (must differ from the Transit Gateway's)
+      allowed_prefixes: prefixes advertised to on-prem (default: the VPC CIDR)
+  EOT
+  type = object({
+    gateway_asn      = optional(number, 64513)
+    allowed_prefixes = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = (var.direct_connect.gateway_asn >= 64512 && var.direct_connect.gateway_asn <= 65534) || (var.direct_connect.gateway_asn >= 4200000000 && var.direct_connect.gateway_asn <= 4294967294)
+    error_message = "direct_connect.gateway_asn must be a private ASN (64512-65534 or 4200000000-4294967294)."
   }
 }
 

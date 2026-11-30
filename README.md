@@ -166,6 +166,7 @@ List any of these in `stack`:
 | `client-vpn` | AWS Client VPN for engineers (certificate or SAML/SSO), connection logging | `client_vpn` |
 | `transit-gateway` | Transit Gateway with this VPC attached, routes, optional RAM sharing | `transit_gateway` (optional) |
 | `hybrid-dns` | Route 53 Resolver: AWS resolves your on-prem domains through your DNS servers; optional inbound endpoint so your DNS servers resolve AWS private names | `hybrid_dns` |
+| `direct-connect` | Direct Connect gateway attached to the Transit Gateway, the VPN gateway, or one created here; you order the physical connection and `summary.next_steps` says which virtual interface to request | `direct_connect` (optional) |
 
 Always created: the VPC (public + private subnet per AZ, free S3/DynamoDB gateway endpoints, flow logs,
 locked-down default security group), the alerts SNS topic, alarms and a CloudWatch dashboard for what you deployed.
@@ -340,6 +341,7 @@ The cost estimate uses us-east-1 on-demand list prices and excludes data transfe
 | `client_vpn` | `null` | `{ server_certificate_arn, client_root_certificate_arn or saml_provider_arn, client_cidr, split_tunnel }` |
 | `transit_gateway` | `{}` | `{ amazon_side_asn, routes, share_with_principals }` |
 | `hybrid_dns` | `null` | `{ forward_domains, onprem_dns_servers, inbound }` (stack includes `hybrid-dns`) |
+| `direct_connect` | ASN 64513, VPC CIDR | `{ gateway_asn, allowed_prefixes }` (stack includes `direct-connect`) |
 | `peerings` | `{}` | `{ name = { vpc_id, cidr, route_table_ids, peer_owner_id, peer_region } }` |
 | `eks` | 1.34, t3.large x2 | `{ version, instance_types, min_size, desired_size, max_size, public_access_cidrs }` |
 | `alert_email` | `""` | Email for alarms, GuardDuty and Inspector findings (required for `regulated`) |

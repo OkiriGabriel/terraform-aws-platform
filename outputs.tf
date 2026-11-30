@@ -61,6 +61,7 @@ locals {
   ])
 
   next_steps = compact([
+    local.has.direct_connect ? "Direct Connect: order a connection (Direct Connect console or a partner), then create a ${local.dx_via_tgw ? "transit" : "private"} virtual interface on it attached to Direct Connect gateway ${aws_dx_gateway.this[0].id}." : "",
     local.has.hybrid_dns && try(var.hybrid_dns.inbound, true) ? "Hybrid DNS: on your DNS servers, add conditional forwarders for AWS names (private hosted zones, amazonaws.com) to connectivity.hybrid_dns.inbound_ips." : "",
     var.alert_email != "" ? "Confirm the SNS subscription email sent to ${var.alert_email}." : "Set alert_email so alarms and security findings reach someone.",
     local.has.ecs && anytrue([for s in local.services : s.image == null]) ? "Push images: aws ecr get-login-password | docker login ...; then docker push <ecr_repositories[service]>:latest" : "",
@@ -214,6 +215,13 @@ output "connectivity" {
     client_vpn_endpoint = try(module.client_vpn[0].client_vpn_endpoint_id, null)
     transit_gateway_id  = try(module.transit_gateway[0].transit_gateway_id, null)
     peering_ids         = { for k, p in module.vpc_peering : k => p.peering_connection_id }
+    direct_connect = local.has.direct_connect ? {
+      gateway_id       = aws_dx_gateway.this[0].id
+      gateway_asn      = var.direct_connect.gateway_asn
+      attached_to      = local.dx_via_tgw ? "transit gateway" : "virtual private gateway"
+      vif_type         = local.dx_via_tgw ? "transit" : "private"
+      allowed_prefixes = local.dx_prefixes
+    } : null
     hybrid_dns = local.has.hybrid_dns ? {
       forwards_to_onprem = { for d in var.hybrid_dns.forward_domains : d => var.hybrid_dns.onprem_dns_servers }
       inbound_ips        = try([for ip in aws_route53_resolver_endpoint.inbound[0].ip_address : ip.ip], [])
