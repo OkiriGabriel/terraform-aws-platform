@@ -111,6 +111,9 @@ mock_provider "aws" {
   mock_resource "aws_ecr_repository" {
     defaults = { arn = "arn:aws:ecr:us-east-1:123456789012:repository/mock", repository_url = "123456789012.dkr.ecr.us-east-1.amazonaws.com/mock" }
   }
+  mock_resource "aws_dx_gateway" {
+    defaults = { id = "dxgw-0mock" }
+  }
   mock_resource "aws_lb" {
     defaults = {
       arn        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
@@ -340,6 +343,56 @@ run "hybrid_dns_forwards_and_inbound" {
   }
 }
 
+run "direct_connect_on_transit_gateway" {
+  command = apply
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "transit-gateway", "direct-connect"]
+  }
+
+  assert {
+    condition     = length(aws_dx_gateway.this) == 1 && length(aws_vpn_gateway.dx) == 0 && aws_dx_gateway_association.this[0].allowed_prefixes == toset(["10.0.0.0/16"])
+    error_message = "DX gateway on the TGW, advertising the VPC CIDR"
+  }
+  assert {
+    condition     = output.connectivity.direct_connect.vif_type == "transit"
+    error_message = "TGW needs a transit virtual interface"
+  }
+}
+
+run "direct_connect_standalone_creates_vgw" {
+  command = apply
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "direct-connect"]
+  }
+
+  assert {
+    condition     = length(aws_vpn_gateway.dx) == 1 && length(aws_vpn_gateway_route_propagation.dx) == 2 && output.connectivity.direct_connect.vif_type == "private"
+    error_message = "without TGW or VPN the module creates its own VGW and propagates routes"
+  }
+}
+
+run "direct_connect_reuses_vpn_gateway" {
+  command = plan
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "vpn", "direct-connect"]
+    vpn     = { customer_gateway_ip = "198.51.100.10" }
+  }
+
+  assert {
+    condition     = length(aws_vpn_gateway.dx) == 0
+    error_message = "one VGW per VPC: reuse the VPN's"
+  }
+}
+
 # ---------------------------------------------------------------- guardrails refuse bad input
 
 run "production_requires_https" {
@@ -408,6 +461,18 @@ run "hybrid_dns_needs_config" {
     name    = "acme"
     profile = "starter"
     stack   = ["ecs", "hybrid-dns"]
+  }
+  expect_failures = [terraform_data.guardrails]
+}
+
+run "direct_connect_asn_must_differ_from_tgw" {
+  command = plan
+  variables {
+    name            = "acme"
+    profile         = "starter"
+    stack           = ["ecs", "transit-gateway", "direct-connect"]
+    direct_connect  = { gateway_asn = 64512 }
+    transit_gateway = { amazon_side_asn = 64512 }
   }
   expect_failures = [terraform_data.guardrails]
 }

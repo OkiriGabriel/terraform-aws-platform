@@ -29,6 +29,11 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition     = !(contains(var.stack, "direct-connect") && contains(var.stack, "transit-gateway")) || var.direct_connect.gateway_asn != var.transit_gateway.amazon_side_asn
+      error_message = "direct_connect.gateway_asn must differ from transit_gateway.amazon_side_asn (AWS rejects the association otherwise)."
+    }
+
+    precondition {
       condition = !contains(var.stack, "hybrid-dns") || (
         var.hybrid_dns != null && length(try(var.hybrid_dns.forward_domains, [])) > 0 && length(try(var.hybrid_dns.onprem_dns_servers, [])) > 0
       )
