@@ -141,6 +141,7 @@ output "load_balancer" {
     dns_name = aws_lb.main[0].dns_name
     zone_id  = aws_lb.main[0].zone_id
     arn      = aws_lb.main[0].arn
+    logs     = local.alb_logs ? "s3://${aws_s3_bucket.alb_logs[0].bucket}/alb/" : null
   } : null
 }
 
