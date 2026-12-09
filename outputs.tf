@@ -44,7 +44,7 @@ locals {
       (local.s.ecs_capacity == "FARGATE_SPOT" ? local.price.spot_discount : 1)
     ]))
     rds              = local.has.rds ? (lookup(local.price.rds_class, local.s.rds_instance_class, 0) + local.s.rds_storage_gb * local.price.rds_gb) * (local.s.rds_multi_az ? 2 : 1) : 0
-    redis            = local.has.redis ? lookup(local.price.redis_node, local.s.redis_node_type, 0) * local.s.redis_nodes : 0
+    redis            = local.has.redis ? lookup(local.price.redis_node, local.s.redis_node_type, 0) * local.s.redis_nodes * (local.s.cache_engine == "valkey" ? 0.8 : 1) : 0
     eks              = local.has.eks ? local.price.eks_control + lookup(local.price.eks_node, var.eks.instance_types[0], 0) * var.eks.desired_size * (var.profile == "starter" ? local.price.spot_discount : 1) : 0
     waf              = local.waf_enabled ? local.price.waf_month : 0
     site_to_site_vpn = local.has.vpn ? local.price.vpn_month : 0
@@ -61,6 +61,8 @@ locals {
   ])
 
   next_steps = compact([
+    local.budget_on ? "Cost alerts: activate the Project cost allocation tag once (Billing console > Cost allocation tags) so the budget and anomaly monitor see this stack's spend." : "",
+    local.has.direct_connect ? "Direct Connect: order a connection (Direct Connect console or a partner), then create a ${local.dx_via_tgw ? "transit" : "private"} virtual interface on it attached to Direct Connect gateway ${aws_dx_gateway.this[0].id}." : "",
     local.has.hybrid_dns && try(var.hybrid_dns.inbound, true) ? "Hybrid DNS: on your DNS servers, add conditional forwarders for AWS names (private hosted zones, amazonaws.com) to connectivity.hybrid_dns.inbound_ips." : "",
     var.alert_email != "" ? "Confirm the SNS subscription email sent to ${var.alert_email}." : "Set alert_email so alarms and security findings reach someone.",
     local.has.ecs && anytrue([for s in local.services : s.image == null]) ? "Push images: aws ecr get-login-password | docker login ...; then docker push <ecr_repositories[service]>:latest" : "",
@@ -140,6 +142,7 @@ output "load_balancer" {
     dns_name = aws_lb.main[0].dns_name
     zone_id  = aws_lb.main[0].zone_id
     arn      = aws_lb.main[0].arn
+    logs     = local.alb_logs ? "s3://${aws_s3_bucket.alb_logs[0].bucket}/alb/" : null
   } : null
 }
 
@@ -171,9 +174,12 @@ output "database" {
 output "redis" {
   description = "Redis connection details (TLS required; AUTH token in Secrets Manager)"
   value = local.has.redis ? {
+    engine           = local.s.cache_engine
     primary_endpoint = module.redis[0].primary_endpoint
     reader_endpoint  = module.redis[0].reader_endpoint
     port             = 6379
+    auth             = local.s.redis_auth
+    user             = module.redis[0].app_user
     auth_secret_arn  = module.redis[0].auth_secret_arn
   } : null
 }
@@ -214,6 +220,13 @@ output "connectivity" {
     client_vpn_endpoint = try(module.client_vpn[0].client_vpn_endpoint_id, null)
     transit_gateway_id  = try(module.transit_gateway[0].transit_gateway_id, null)
     peering_ids         = { for k, p in module.vpc_peering : k => p.peering_connection_id }
+    direct_connect = local.has.direct_connect ? {
+      gateway_id       = aws_dx_gateway.this[0].id
+      gateway_asn      = var.direct_connect.gateway_asn
+      attached_to      = local.dx_via_tgw ? "transit gateway" : "virtual private gateway"
+      vif_type         = local.dx_via_tgw ? "transit" : "private"
+      allowed_prefixes = local.dx_prefixes
+    } : null
     hybrid_dns = local.has.hybrid_dns ? {
       forwards_to_onprem = { for d in var.hybrid_dns.forward_domains : d => var.hybrid_dns.onprem_dns_servers }
       inbound_ips        = try([for ip in aws_route53_resolver_endpoint.inbound[0].ip_address : ip.ip], [])

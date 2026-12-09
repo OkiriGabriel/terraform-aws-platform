@@ -52,6 +52,8 @@ module "redis" {
   subnet_ids              = module.vpc.private_subnet_ids
   allowed_security_groups = local.data_clients
 
+  engine                  = local.s.cache_engine
+  auth_mode               = local.s.redis_auth
   node_type               = local.s.redis_node_type
   num_nodes               = local.s.redis_nodes
   snapshot_retention_days = local.s.redis_snapshot_days

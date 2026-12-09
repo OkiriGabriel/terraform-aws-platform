@@ -29,6 +29,26 @@ resource "terraform_data" "guardrails" {
     }
 
     precondition {
+      condition     = !(contains(var.stack, "direct-connect") && contains(var.stack, "transit-gateway")) || var.direct_connect.gateway_asn != var.transit_gateway.amazon_side_asn
+      error_message = "direct_connect.gateway_asn must differ from transit_gateway.amazon_side_asn (AWS rejects the association otherwise)."
+    }
+
+    precondition {
+      condition     = var.budget == null || var.alert_email != ""
+      error_message = "budget alerts are emailed: set alert_email."
+    }
+
+    precondition {
+      condition     = contains(["token", "iam"], local.s.redis_auth)
+      error_message = "overrides.redis_auth must be token or iam."
+    }
+
+    precondition {
+      condition     = contains(["redis", "valkey"], local.s.cache_engine)
+      error_message = "overrides.cache_engine must be redis or valkey."
+    }
+
+    precondition {
       condition = !contains(var.stack, "hybrid-dns") || (
         var.hybrid_dns != null && length(try(var.hybrid_dns.forward_domains, [])) > 0 && length(try(var.hybrid_dns.onprem_dns_servers, [])) > 0
       )

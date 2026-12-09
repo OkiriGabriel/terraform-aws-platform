@@ -238,3 +238,46 @@ resource "aws_route53_resolver_endpoint" "inbound" {
 
   tags = local.tags
 }
+
+# --------------------------------------------
+# Direct Connect  (stack includes "direct-connect")
+# A VPC can have only one virtual private gateway, so the VPN's is reused when it exists.
+# --------------------------------------------
+locals {
+  dx_via_tgw  = local.has.direct_connect && local.has.transit_gateway
+  dx_vpn_vgw  = local.has.direct_connect && !local.dx_via_tgw && local.has.vpn
+  dx_own_vgw  = local.has.direct_connect && !local.dx_via_tgw && !local.has.vpn
+  dx_prefixes = length(var.direct_connect.allowed_prefixes) > 0 ? var.direct_connect.allowed_prefixes : [local.vpc_cidr]
+
+  dx_associated_gateway = (
+    local.dx_via_tgw ? try(module.transit_gateway[0].transit_gateway_id, null) :
+    local.dx_vpn_vgw ? try(module.site_to_site_vpn[0].vpn_gateway_id, null) :
+    try(aws_vpn_gateway.dx[0].id, null)
+  )
+}
+
+resource "aws_dx_gateway" "this" {
+  count           = local.has.direct_connect ? 1 : 0
+  name            = "${local.prefix}-dxgw"
+  amazon_side_asn = var.direct_connect.gateway_asn
+}
+
+resource "aws_vpn_gateway" "dx" {
+  count           = local.dx_own_vgw ? 1 : 0
+  vpc_id          = module.vpc.vpc_id
+  amazon_side_asn = 64512
+  tags            = merge(local.tags, { Name = "${local.prefix}-dx-vgw" })
+}
+
+resource "aws_vpn_gateway_route_propagation" "dx" {
+  count          = local.dx_own_vgw ? local.az_count : 0
+  vpn_gateway_id = aws_vpn_gateway.dx[0].id
+  route_table_id = module.vpc.private_route_table_ids[count.index]
+}
+
+resource "aws_dx_gateway_association" "this" {
+  count                 = local.has.direct_connect ? 1 : 0
+  dx_gateway_id         = aws_dx_gateway.this[0].id
+  associated_gateway_id = local.dx_associated_gateway
+  allowed_prefixes      = local.dx_prefixes
+}

@@ -74,7 +74,130 @@ resource "aws_lb" "main" {
   drop_invalid_header_fields = true
   idle_timeout               = 60
 
+  dynamic "access_logs" {
+    for_each = local.alb_logs ? [1] : []
+    content {
+      bucket  = aws_s3_bucket.alb_logs[0].id
+      prefix  = "alb"
+      enabled = true
+    }
+  }
+
   tags = merge(local.tags, { Name = "${local.prefix}-alb" })
+
+  depends_on = [aws_s3_bucket_policy.alb_logs]
+}
+
+# --------------------------------------------
+# ALB access logs (profile setting alb_access_logs: on in production / regulated)
+# --------------------------------------------
+locals {
+  alb_logs        = local.has.ecs && local.s.alb_access_logs
+  alb_logs_bucket = "${local.prefix}-alb-logs-${local.account_id}"
+
+  # Regions launched before August 2022 deliver ALB logs from a regional Elastic Load Balancing account;
+  # newer regions use the log-delivery service principal. The policy includes whichever applies.
+  elb_account_regions = [
+    "us-east-1", "us-east-2", "us-west-1", "us-west-2", "af-south-1", "ap-east-1", "ap-south-1", "ap-northeast-1",
+    "ap-northeast-2", "ap-northeast-3", "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ca-central-1",
+    "eu-central-1", "eu-west-1", "eu-west-2", "eu-west-3", "eu-south-1", "eu-north-1", "me-south-1", "sa-east-1",
+    "us-gov-west-1", "us-gov-east-1", "cn-north-1", "cn-northwest-1",
+  ]
+  alb_logs_legacy = local.alb_logs && contains(local.elb_account_regions, local.region)
+}
+
+data "aws_elb_service_account" "this" {
+  count = local.alb_logs_legacy ? 1 : 0
+}
+
+resource "aws_s3_bucket" "alb_logs" {
+  # checkov:skip=CKV_AWS_145: ALB access log delivery supports SSE-S3 only
+  # checkov:skip=CKV_AWS_18: this is the log destination; logging it into itself loops
+  count         = local.alb_logs ? 1 : 0
+  bucket        = local.alb_logs_bucket
+  force_destroy = !local.s.alb_deletion_protect
+  tags          = merge(local.tags, { Purpose = "ALB access logs" })
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  count                   = length(aws_s3_bucket.alb_logs)
+  bucket                  = aws_s3_bucket.alb_logs[0].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "alb_logs" {
+  count  = length(aws_s3_bucket.alb_logs)
+  bucket = aws_s3_bucket.alb_logs[0].id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  count  = length(aws_s3_bucket.alb_logs)
+  bucket = aws_s3_bucket.alb_logs[0].id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256" # ALB log delivery does not support SSE-KMS
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  count  = length(aws_s3_bucket.alb_logs)
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  rule {
+    id     = "expire-access-logs"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = local.s.log_retention
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  count  = length(aws_s3_bucket.alb_logs)
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [
+        {
+          Sid       = "DenyInsecureTransport"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
+          Resource  = [aws_s3_bucket.alb_logs[0].arn, "${aws_s3_bucket.alb_logs[0].arn}/*"]
+          Condition = { Bool = { "aws:SecureTransport" = "false" } }
+        },
+        {
+          Sid       = "AlbLogDeliveryServicePrincipal"
+          Effect    = "Allow"
+          Principal = { Service = "logdelivery.elasticloadbalancing.amazonaws.com" }
+          Action    = "s3:PutObject"
+          Resource  = "${aws_s3_bucket.alb_logs[0].arn}/alb/AWSLogs/${local.account_id}/*"
+        }
+      ],
+      [for x in [{
+        Sid       = "AlbLogDeliveryRegionalAccount"
+        Effect    = "Allow"
+        Principal = { AWS = try(data.aws_elb_service_account.this[0].arn, "") }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.alb_logs[0].arn}/alb/AWSLogs/${local.account_id}/*"
+      }] : x if local.alb_logs_legacy]
+    )
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.alb_logs, aws_s3_bucket_ownership_controls.alb_logs]
 }
 
 resource "aws_lb_target_group" "service" {

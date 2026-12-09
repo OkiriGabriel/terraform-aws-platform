@@ -41,15 +41,15 @@ variable "profile" {
 }
 
 variable "stack" {
-  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
+  description = "Components to deploy: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns, direct-connect."
   type        = set(string)
   default     = ["ecs"]
 
   validation {
     condition = alltrue([
-      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway", "hybrid-dns"], s)
+      for s in var.stack : contains(["ecs", "eks", "rds", "redis", "efs", "cdn", "vpn", "client-vpn", "transit-gateway", "hybrid-dns", "direct-connect"], s)
     ])
-    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns."
+    error_message = "Unknown stack component. Allowed: ecs, eks, rds, redis, efs, cdn, vpn, client-vpn, transit-gateway, hybrid-dns, direct-connect."
   }
 }
 
@@ -166,6 +166,27 @@ variable "hybrid_dns" {
   }
 }
 
+variable "direct_connect" {
+  description = <<-EOT
+    AWS Direct Connect (stack must include "direct-connect"): a Direct Connect gateway attached to the
+    Transit Gateway (when "transit-gateway" is in stack), to the VPN's virtual private gateway (when "vpn" is),
+    or to a gateway created here. You order the physical connection from AWS or a partner; summary.next_steps
+    says which virtual interface to request.
+      gateway_asn:      Amazon-side BGP ASN of the Direct Connect gateway (must differ from the Transit Gateway's)
+      allowed_prefixes: prefixes advertised to on-prem (default: the VPC CIDR)
+  EOT
+  type = object({
+    gateway_asn      = optional(number, 64513)
+    allowed_prefixes = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = (var.direct_connect.gateway_asn >= 64512 && var.direct_connect.gateway_asn <= 65534) || (var.direct_connect.gateway_asn >= 4200000000 && var.direct_connect.gateway_asn <= 4294967294)
+    error_message = "direct_connect.gateway_asn must be a private ASN (64512-65534 or 4200000000-4294967294)."
+  }
+}
+
 variable "transit_gateway" {
   description = "Transit Gateway options (stack must include \"transit-gateway\")."
   type = object({
@@ -229,6 +250,25 @@ variable "alert_email" {
   description = "Email subscribed to the alerts SNS topic (alarms, GuardDuty, Inspector). Required for regulated."
   type        = string
   default     = ""
+}
+
+variable "budget" {
+  description = <<-EOT
+    Spend alerts for this stack, emailed to alert_email:
+      monthly_usd:           AWS Budget; alerts at 80% and 100% of actual spend and when the forecast passes 100%
+      anomaly_threshold_usd: Cost Anomaly Detection on the stack's Project tag; daily email when unusual spend exceeds this
+    Activate the Project cost allocation tag once (Billing console > Cost allocation tags) so AWS can attribute spend.
+  EOT
+  type = object({
+    monthly_usd           = number
+    anomaly_threshold_usd = optional(number, 50)
+  })
+  default = null
+
+  validation {
+    condition     = var.budget == null || (try(var.budget.monthly_usd, 0) > 0 && try(var.budget.anomaly_threshold_usd, 1) > 0)
+    error_message = "budget.monthly_usd and budget.anomaly_threshold_usd must be greater than 0."
+  }
 }
 
 variable "account_baseline" {

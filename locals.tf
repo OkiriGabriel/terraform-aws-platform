@@ -30,6 +30,7 @@ locals {
       backup_weekly_days     = 0
       backup_vault_lock      = false
       alb_deletion_protect   = false
+      alb_access_logs        = false
       require_https          = false
       rds_instance_class     = "db.t4g.micro"
       rds_storage_gb         = 20
@@ -42,6 +43,8 @@ locals {
       redis_node_type        = "cache.t4g.micro"
       redis_nodes            = 1
       redis_snapshot_days    = 0
+      cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE_SPOT"
       ecs_container_insights = false
       ecs_exec               = true
@@ -74,6 +77,7 @@ locals {
       backup_weekly_days     = 365
       backup_vault_lock      = false
       alb_deletion_protect   = true
+      alb_access_logs        = true
       require_https          = true
       rds_instance_class     = "db.t4g.medium"
       rds_storage_gb         = 50
@@ -86,6 +90,8 @@ locals {
       redis_node_type        = "cache.t4g.small"
       redis_nodes            = 2
       redis_snapshot_days    = 7
+      cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE"
       ecs_container_insights = true
       ecs_exec               = true
@@ -118,6 +124,7 @@ locals {
       backup_weekly_days     = 2557
       backup_vault_lock      = true
       alb_deletion_protect   = true
+      alb_access_logs        = true
       require_https          = true
       rds_instance_class     = "db.m7g.large"
       rds_storage_gb         = 100
@@ -130,6 +137,8 @@ locals {
       redis_node_type        = "cache.m7g.large"
       redis_nodes            = 2
       redis_snapshot_days    = 35
+      cache_engine           = "redis"
+      redis_auth             = "token"
       ecs_capacity           = "FARGATE"
       ecs_container_insights = true
       ecs_exec               = false
@@ -170,6 +179,7 @@ locals {
     client_vpn      = contains(var.stack, "client-vpn") && var.client_vpn != null
     transit_gateway = contains(var.stack, "transit-gateway")
     hybrid_dns      = contains(var.stack, "hybrid-dns") && var.hybrid_dns != null
+    direct_connect  = contains(var.stack, "direct-connect")
   }
 
   # Account-level singletons are only managed when account_baseline = true.

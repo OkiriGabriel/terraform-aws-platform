@@ -111,6 +111,18 @@ mock_provider "aws" {
   mock_resource "aws_ecr_repository" {
     defaults = { arn = "arn:aws:ecr:us-east-1:123456789012:repository/mock", repository_url = "123456789012.dkr.ecr.us-east-1.amazonaws.com/mock" }
   }
+  mock_resource "aws_dx_gateway" {
+    defaults = { id = "dxgw-0mock" }
+  }
+  mock_data "aws_elb_service_account" {
+    defaults = { arn = "arn:aws:iam::127311923021:root" }
+  }
+  mock_resource "aws_elasticache_user" {
+    defaults = { arn = "arn:aws:elasticache:us-east-1:123456789012:user:mock" }
+  }
+  mock_resource "aws_ce_anomaly_monitor" {
+    defaults = { arn = "arn:aws:ce::123456789012:anomalymonitor/mock" }
+  }
   mock_resource "aws_lb" {
     defaults = {
       arn        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/test/abc"
@@ -165,6 +177,10 @@ run "starter_is_cheap_and_works_without_a_domain" {
     error_message = "starter should run exactly one NAT gateway"
   }
   assert {
+    condition     = length(aws_s3_bucket.alb_logs) == 0
+    error_message = "starter keeps ALB access logs off"
+  }
+  assert {
     condition     = output.settings.ecs_capacity == "FARGATE_SPOT"
     error_message = "starter should use Fargate Spot"
   }
@@ -193,6 +209,10 @@ run "production_wires_https_waf_data_and_routing" {
   assert {
     condition     = length(aws_lb_listener.https) == 1 && length(aws_acm_certificate.alb) == 1 && length(aws_route53_record.alb) == 1
     error_message = "production with a hosted zone should issue a cert, add HTTPS and a DNS alias"
+  }
+  assert {
+    condition     = length(aws_s3_bucket.alb_logs) == 1 && aws_lb.main[0].access_logs[0].enabled && strcontains(aws_s3_bucket_policy.alb_logs[0].policy, "127311923021")
+    error_message = "production writes ALB access logs; us-east-1 policy includes the regional ELB account"
   }
   assert {
     condition     = length(aws_wafv2_web_acl.main) == 1 && length(aws_wafv2_web_acl_logging_configuration.main) == 1
@@ -340,6 +360,116 @@ run "hybrid_dns_forwards_and_inbound" {
   }
 }
 
+run "direct_connect_on_transit_gateway" {
+  command = apply
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "transit-gateway", "direct-connect"]
+  }
+
+  assert {
+    condition     = length(aws_dx_gateway.this) == 1 && length(aws_vpn_gateway.dx) == 0 && aws_dx_gateway_association.this[0].allowed_prefixes == toset(["10.0.0.0/16"])
+    error_message = "DX gateway on the TGW, advertising the VPC CIDR"
+  }
+  assert {
+    condition     = output.connectivity.direct_connect.vif_type == "transit"
+    error_message = "TGW needs a transit virtual interface"
+  }
+}
+
+run "direct_connect_standalone_creates_vgw" {
+  command = apply
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "direct-connect"]
+  }
+
+  assert {
+    condition     = length(aws_vpn_gateway.dx) == 1 && length(aws_vpn_gateway_route_propagation.dx) == 2 && output.connectivity.direct_connect.vif_type == "private"
+    error_message = "without TGW or VPN the module creates its own VGW and propagates routes"
+  }
+}
+
+run "direct_connect_reuses_vpn_gateway" {
+  command = plan
+
+  variables {
+    name    = "acme"
+    profile = "starter"
+    stack   = ["ecs", "vpn", "direct-connect"]
+    vpn     = { customer_gateway_ip = "198.51.100.10" }
+  }
+
+  assert {
+    condition     = length(aws_vpn_gateway.dx) == 0
+    error_message = "one VGW per VPC: reuse the VPN's"
+  }
+}
+
+run "valkey_cache_engine" {
+  command = apply
+
+  variables {
+    name      = "acme"
+    profile   = "starter"
+    stack     = ["ecs", "redis"]
+    overrides = { cache_engine = "valkey" }
+  }
+
+  assert {
+    condition     = output.redis.engine == "valkey"
+    error_message = "cache runs Valkey"
+  }
+  assert {
+    condition     = output.summary.estimated_monthly_usd.by_component.redis == 10
+    error_message = "Valkey estimate is 80% of Redis (cache.t4g.micro 11.68 x 0.8, rounded up)"
+  }
+}
+
+run "redis_iam_auth_has_no_password" {
+  command = apply
+
+  variables {
+    name      = "acme"
+    profile   = "starter"
+    stack     = ["ecs", "redis"]
+    overrides = { redis_auth = "iam", cache_engine = "valkey" }
+  }
+
+  assert {
+    condition     = length(module.redis[0].connect_resource_arns) == 2 && output.redis.auth_secret_arn == null && output.redis.user == "acme-prod-app"
+    error_message = "IAM auth: app user, no AUTH secret"
+  }
+  assert {
+    condition     = strcontains(module.ecs_service["web"].task_role_arn, "arn:") && output.redis.auth == "iam"
+    error_message = "services use IAM auth"
+  }
+}
+
+run "budget_and_anomaly_alerts" {
+  command = apply
+
+  variables {
+    name        = "acme"
+    profile     = "starter"
+    alert_email = "finance@example.com"
+    budget      = { monthly_usd = 500, anomaly_threshold_usd = 25 }
+  }
+
+  assert {
+    condition     = aws_budgets_budget.monthly[0].limit_amount == "500" && length(aws_budgets_budget.monthly[0].notification) == 3
+    error_message = "monthly budget with 80% / 100% / forecast alerts"
+  }
+  assert {
+    condition     = anytrue([for f in aws_budgets_budget.monthly[0].cost_filter : contains(f.values, "user:Project$acme")]) && length(aws_ce_anomaly_subscription.stack) == 1
+    error_message = "scoped to the Project tag, anomaly subscription created"
+  }
+}
+
 # ---------------------------------------------------------------- guardrails refuse bad input
 
 run "production_requires_https" {
@@ -408,6 +538,28 @@ run "hybrid_dns_needs_config" {
     name    = "acme"
     profile = "starter"
     stack   = ["ecs", "hybrid-dns"]
+  }
+  expect_failures = [terraform_data.guardrails]
+}
+
+run "direct_connect_asn_must_differ_from_tgw" {
+  command = plan
+  variables {
+    name            = "acme"
+    profile         = "starter"
+    stack           = ["ecs", "transit-gateway", "direct-connect"]
+    direct_connect  = { gateway_asn = 64512 }
+    transit_gateway = { amazon_side_asn = 64512 }
+  }
+  expect_failures = [terraform_data.guardrails]
+}
+
+run "budget_needs_alert_email" {
+  command = plan
+  variables {
+    name    = "acme"
+    profile = "starter"
+    budget  = { monthly_usd = 500 }
   }
   expect_failures = [terraform_data.guardrails]
 }
